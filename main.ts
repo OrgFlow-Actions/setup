@@ -4,7 +4,7 @@
 
 import * as core from "@actions/core";
 import { install } from "./lib/install";
-import { createEncryptionKey, saveEncryptionKey, saveSalesforceCredentials, setDefaultStack, setAccessToken } from "./lib/cli";
+import { createEncryptionKey, saveEncryptionKey, usesLegacyEncryptionKey, saveSalesforceCredentials, setDefaultStack, setAccessToken } from "./lib/cli";
 import { setCommitterEmail, setCommitterName, configureGitAuthentication } from "./lib/git";
 import { setDiagnostics } from "./lib/diag";
 
@@ -59,11 +59,6 @@ export async function run()
 		}
 
 		const encryptionKeyInput = core.getInput("encryption-key");
-		if (encryptionKeyInput && encryptionKeyInput.length !== 64)
-		{
-			core.setFailed("Input value 'encryption-key' must consist of 64 hexadecimal characters if specified.");
-		}
-
 		const logFileName = core.getInput("log-file-name");
 		const logLevel = core.getInput("log-level");
 
@@ -82,26 +77,40 @@ export async function run()
 
 		core.setOutput("version", installedVersion);
 
+		// Encryption key commands and flags were removed in OrgFlow CLI 4.0.1.
+		const legacyEncryption = usesLegacyEncryptionKey(installedVersion);
+		if (legacyEncryption && encryptionKeyInput && encryptionKeyInput.length !== 64)
+		{
+			core.setFailed("Input value 'encryption-key' must consist of 64 hexadecimal characters if specified.");
+			return;
+		}
+
 		// Validate and save access token:
 
 		await core.group("Set access token", () => setAccessToken(accessToken));
 
-		// Create (if needed) and save encryption key:
-
-		const encryptionKey = await core.group("Save encryption key", async () =>
+		let encryptionKey: string | undefined;
+		if (legacyEncryption)
 		{
-			const encryptionKey = encryptionKeyInput || await createEncryptionKey();
-
-			core.setSecret(encryptionKey); // Mask encryption key in logs
-			core.setOutput("encryption-key", encryptionKey);
-
-			if (stackName)
+			encryptionKey = await core.group("Save encryption key", async () =>
 			{
-				await saveEncryptionKey(encryptionKey, stackName);
-			}
+				const key = encryptionKeyInput || await createEncryptionKey(installedVersion);
 
-			return encryptionKey;
-		});
+				core.setSecret(key); // Mask encryption key in logs
+				core.setOutput("encryption-key", key);
+
+				if (stackName)
+				{
+					await saveEncryptionKey(key, stackName);
+				}
+
+				return key;
+			});
+		}
+		else if (encryptionKeyInput)
+		{
+			core.warning("Input 'encryption-key' is ignored by OrgFlow CLI 4.0.1 and later. The 'encryption-key' output is not set.");
+		}
 
 		// Save Salesforce credentials:
 
@@ -114,7 +123,7 @@ export async function run()
 
 		if (gitPassword)
 		{
-			await core.group("Configure Git authentication", () => configureGitAuthentication(gitUsername, gitPassword, encryptionKey, stackName));
+			await core.group("Configure Git authentication", () => configureGitAuthentication(gitUsername, gitPassword, stackName, encryptionKey));
 		}
 
 		if (gitCommitterName || gitCommitterEmail)

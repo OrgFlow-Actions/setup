@@ -58,7 +58,7 @@ Git version 2.39 or later is required. When running on GitHub-hosted runners or 
 | `git-committer-name`   |           | `OrgFlow Default Committer`                                | Set name to use in committer signature when committing changes to Git repository.                                                                                                 |
 | `git-committer-email`  |           | `defaultcommitter@orgflow.io`                              | Set email address to use in committer signature when committing changes to Git repository.                                                                                        |
 | `stack-name`           |           |                                                            | Name of OrgFlow stack to save credentials for (required when saving Salesforce or Git credentials).                                                                               |
-| `encryption-key`       |           |                                                            | Encryption key to use when encrypting and decrypting Salesforce and/or Git credentials (omit to generate a new encryption key).                                                   |
+| `encryption-key`       |           |                                                            | Encryption key for OrgFlow CLI versions before 4.0.1 (omit to generate one). Ignored on 4.0.1 and later.                                                   |
 | `log-file-name`        |           | `{C}-{T:yyyyMMdd-HHmmss-FFF}.log`                          | Name (optionally tokenized) of OrgFlow diagnostic log files.                                                                                                                      |
 | `log-level`            |           | `verbose`                                                  | Verbosity level for OrgFlow diagnostic log files (verbose, debug, information, warning, error or fatal).                                                                          |
 | `upload-diag-artifact` |           | `true`                                                     | Set to 'false' to disable uploading of all OrgFlow diagnostic log files and bundles during post-job processing.                                                                   |
@@ -69,7 +69,7 @@ Git version 2.39 or later is required. When running on GitHub-hosted runners or 
 | Name             | Description                                                    |
 | ---------------- | -------------------------------------------------------------- |
 | `version`        | Exact version of the OrgFlow CLI that was installed and/or configured. |
-| `encryption-key` | Encryption key that was saved.                                 |
+| `encryption-key` | Encryption key set up for CLI versions before 4.0.1. Not set on 4.0.1 and later.                                 |
 
 ## Examples
 
@@ -178,20 +178,9 @@ steps:
 
 This option is more advanced and similar to option 2, but the credentials are stored in OrgFlow's state store, meaning that they can be used from outside the context of the GitHub runner.
 
-To use this option, use the `auth:salesforce:save` command in a local terminal session to encrypt and store your Salesforce credentials in the state store. Be sure to make note of the encryption key so that you can make it available as a secret to your workflows.
+Use `auth:salesforce:save` to store your Salesforce credentials in OrgFlow rather than passing `salesforce-username` and `salesforce-password` to the action. With OrgFlow CLI 4.0.1 and later, use the workspace access token and stack name; no stack encryption key is needed. Remove any `--encryptionKey` options in subsequent workflow steps. If your workflow uses Git credentials saved on the stack before 4.0.1, save those credentials again.
 
-With this option, you do not use the `salesforce-username` and `salesforce-password` with this action, but instead you provide your existing encryption key using the `encryption-key` input. This key is then saved on the runner, allowing subsequent OrgFlow commands in your workflow to fetch and decrypt Salesforce credentials from the state store and authenticate with your Salesforce environments transparently. Example:
-
-```yaml
-steps:
-  - uses: orgflow-actions/setup@v2
-    with:
-      # Provide your own encryption key:
-      encryption-key: ${{ secrets.ORGFLOW_ENCRYPTIONKEY }}
-      stack-name: SomeStack
-  # OrgFlow can now authenticate to Salesforce transparently:
-  - run: orgflow env:flowin --environment=SomeEnvironment
-```
+When pinned to an earlier CLI version, supply the existing stack encryption key to the action via the `encryption-key` input so later steps can use the stored credentials.
 
 **Remember to use secrets to store any Salesforce credentials or encryption keys!**
 

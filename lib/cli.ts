@@ -46,11 +46,22 @@ export async function setAccessToken(accessToken: string)
 	core.debug("Access token was successfully validated and saved.");
 }
 
-export async function createEncryptionKey()
+export function usesLegacyEncryptionKey(version: string)
+{
+	const match = /^(\d+)\.(\d+)\.(\d+)(?:[-+]\S+)?$/.exec(version || "");
+	if (!match)
+	{
+		throw new Error("Could not determine the installed OrgFlow CLI version.");
+	}
+
+	const [, major, minor, patch] = match.map(Number);
+	return major < 4 || (major === 4 && minor === 0 && patch === 0);
+}
+
+export async function createEncryptionKey(version: string)
 {
 	core.debug("Creating new encryption key...");
 
-	const version = await getInstalledVersion();
 	const useFlatOutput = version.startsWith("1.");
 
 	core.debug(`Version: ${version}, use flat output: ${useFlatOutput}.`);
@@ -89,23 +100,24 @@ export async function saveSalesforceCredentials(username: string, password: stri
 	core.debug(`Salesforce credentials were saved successfully for stack '${stackName}'.`);
 }
 
-export async function saveGitCredentials(username: string, password: string, encryptionKey: string, stackName: string)
+export async function saveGitCredentials(username: string, password: string, stackName: string, encryptionKey?: string)
 {
 	core.debug(`Saving Git credentials locally for stack '${stackName}'...`);
 
 	await execOrgFlow("auth:git:save",
 		`--username="${username}"`,
 		`--password="${password}"`,
-		`--encryptionKey=${encryptionKey}`,
+		...(encryptionKey ? [`--encryptionKey=${encryptionKey}`] : []),
 		`--stack="${stackName}"`,
 		"--location=local");
 
 	core.debug(`Git credentials were saved successfully for stack '${stackName}'.`);
 }
 
-export function getCredentialHelperCommandLine(encryptionKey: string, stackName: string)
+export function getCredentialHelperCommandLine(stackName: string, encryptionKey?: string)
 {
-	return `orgflow auth:git:credentialhelper --encryptionKey=${encryptionKey} --stack="${stackName}"`;
+	const keyOption = encryptionKey ? ` --encryptionKey=${encryptionKey}` : "";
+	return `orgflow auth:git:credentialhelper${keyOption} --stack="${stackName}"`;
 }
 
 export async function setDefaultStack(stackName: string)
