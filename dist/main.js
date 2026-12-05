@@ -110793,7 +110793,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.setDefaultStack = exports.getCredentialHelperCommandLine = exports.saveGitCredentials = exports.saveSalesforceCredentials = exports.saveEncryptionKey = exports.createEncryptionKey = exports.setAccessToken = exports.getInstalledVersion = void 0;
+exports.setDefaultStack = exports.getCredentialHelperCommandLine = exports.saveGitCredentials = exports.saveSalesforceCredentials = exports.saveEncryptionKey = exports.createEncryptionKey = exports.usesLegacyEncryptionKey = exports.setAccessToken = exports.getInstalledVersion = void 0;
 const core = __nccwpck_require__(78167);
 const io = __nccwpck_require__(30921);
 const exec = __nccwpck_require__(2471);
@@ -110830,10 +110830,18 @@ function setAccessToken(accessToken) {
     });
 }
 exports.setAccessToken = setAccessToken;
-function createEncryptionKey() {
+function usesLegacyEncryptionKey(version) {
+    const match = /^(\d+)\.(\d+)\.(\d+)(?:[-+]\S+)?$/.exec(version || "");
+    if (!match) {
+        throw new Error("Could not determine the installed OrgFlow CLI version.");
+    }
+    const [, major, minor, patch] = match.map(Number);
+    return major < 4 || (major === 4 && minor === 0 && patch === 0);
+}
+exports.usesLegacyEncryptionKey = usesLegacyEncryptionKey;
+function createEncryptionKey(version) {
     return __awaiter(this, void 0, void 0, function* () {
         core.debug("Creating new encryption key...");
-        const version = yield getInstalledVersion();
         const useFlatOutput = version.startsWith("1.");
         core.debug(`Version: ${version}, use flat output: ${useFlatOutput}.`);
         const encryptionKey = useFlatOutput
@@ -110860,16 +110868,17 @@ function saveSalesforceCredentials(username, password, stackName) {
     });
 }
 exports.saveSalesforceCredentials = saveSalesforceCredentials;
-function saveGitCredentials(username, password, encryptionKey, stackName) {
+function saveGitCredentials(username, password, stackName, encryptionKey) {
     return __awaiter(this, void 0, void 0, function* () {
         core.debug(`Saving Git credentials locally for stack '${stackName}'...`);
-        yield execOrgFlow("auth:git:save", `--username="${username}"`, `--password="${password}"`, `--encryptionKey=${encryptionKey}`, `--stack="${stackName}"`, "--location=local");
+        yield execOrgFlow("auth:git:save", `--username="${username}"`, `--password="${password}"`, ...(encryptionKey ? [`--encryptionKey=${encryptionKey}`] : []), `--stack="${stackName}"`, "--location=local");
         core.debug(`Git credentials were saved successfully for stack '${stackName}'.`);
     });
 }
 exports.saveGitCredentials = saveGitCredentials;
-function getCredentialHelperCommandLine(encryptionKey, stackName) {
-    return `orgflow auth:git:credentialhelper --encryptionKey=${encryptionKey} --stack="${stackName}"`;
+function getCredentialHelperCommandLine(stackName, encryptionKey) {
+    const keyOption = encryptionKey ? ` --encryptionKey=${encryptionKey}` : "";
+    return `orgflow auth:git:credentialhelper${keyOption} --stack="${stackName}"`;
 }
 exports.getCredentialHelperCommandLine = getCredentialHelperCommandLine;
 function setDefaultStack(stackName) {
@@ -111053,13 +111062,13 @@ exports.setCommitterEmail = exports.setCommitterName = exports.configureGitAuthe
 const core = __nccwpck_require__(78167);
 const exec = __nccwpck_require__(2471);
 const cli_1 = __nccwpck_require__(57565);
-function configureGitAuthentication(username, password, encryptionKey, stackName) {
+function configureGitAuthentication(username, password, stackName, encryptionKey) {
     return __awaiter(this, void 0, void 0, function* () {
         core.debug(`Configuring Git authentication for stack '${stackName}'...`);
         // Save Git credentials locally:
-        yield (0, cli_1.saveGitCredentials)(username, password, encryptionKey, stackName);
+        yield (0, cli_1.saveGitCredentials)(username, password, stackName, encryptionKey);
         // Add OrgFlow as a Git credential helper:
-        const orgFlowCredentialHelper = (0, cli_1.getCredentialHelperCommandLine)(encryptionKey, stackName);
+        const orgFlowCredentialHelper = (0, cli_1.getCredentialHelperCommandLine)(stackName, encryptionKey);
         yield addCredentialHelper(`!${orgFlowCredentialHelper}`); // prefix with '!' to indicate execution as a shell command, see https://git-scm.com/docs/git-config#Documentation/git-config.txt-alias
         // Add a 24-hour credential helper cache to reduce the amount of calls into OrgFlow:
         yield addCredentialHelper("cache --timeout=86400");
@@ -111289,9 +111298,6 @@ function run() {
                 core.setFailed("Input value 'stack-name' is required when saving Git credentials.");
             }
             const encryptionKeyInput = core.getInput("encryption-key");
-            if (encryptionKeyInput && encryptionKeyInput.length !== 64) {
-                core.setFailed("Input value 'encryption-key' must consist of 64 hexadecimal characters if specified.");
-            }
             const logFileName = core.getInput("log-file-name");
             const logLevel = core.getInput("log-level");
             if (process.exitCode === core.ExitCode.Failure) {
@@ -111303,25 +111309,36 @@ function run() {
             // Download and install:
             const installedVersion = yield core.group("Install", () => (0, install_1.install)(versionSpec, includePrerelease, skipInstall));
             core.setOutput("version", installedVersion);
+            // Encryption key commands and flags were removed in OrgFlow CLI 4.0.1.
+            const legacyEncryption = (0, cli_1.usesLegacyEncryptionKey)(installedVersion);
+            if (legacyEncryption && encryptionKeyInput && encryptionKeyInput.length !== 64) {
+                core.setFailed("Input value 'encryption-key' must consist of 64 hexadecimal characters if specified.");
+                return;
+            }
             // Validate and save access token:
             yield core.group("Set access token", () => (0, cli_1.setAccessToken)(accessToken));
-            // Create (if needed) and save encryption key:
-            const encryptionKey = yield core.group("Save encryption key", () => __awaiter(this, void 0, void 0, function* () {
-                const encryptionKey = encryptionKeyInput || (yield (0, cli_1.createEncryptionKey)());
-                core.setSecret(encryptionKey); // Mask encryption key in logs
-                core.setOutput("encryption-key", encryptionKey);
-                if (stackName) {
-                    yield (0, cli_1.saveEncryptionKey)(encryptionKey, stackName);
-                }
-                return encryptionKey;
-            }));
+            let encryptionKey;
+            if (legacyEncryption) {
+                encryptionKey = yield core.group("Save encryption key", () => __awaiter(this, void 0, void 0, function* () {
+                    const key = encryptionKeyInput || (yield (0, cli_1.createEncryptionKey)(installedVersion));
+                    core.setSecret(key); // Mask encryption key in logs
+                    core.setOutput("encryption-key", key);
+                    if (stackName) {
+                        yield (0, cli_1.saveEncryptionKey)(key, stackName);
+                    }
+                    return key;
+                }));
+            }
+            else if (encryptionKeyInput) {
+                core.warning("Input 'encryption-key' is ignored by OrgFlow CLI 4.0.1 and later. The 'encryption-key' output is not set.");
+            }
             // Save Salesforce credentials:
             if (salesforcePassword) {
                 yield core.group("Save Salesforce credentials", () => (0, cli_1.saveSalesforceCredentials)(salesforceUsername, salesforcePassword, stackName));
             }
             // Configure Git authentication and committer signature:
             if (gitPassword) {
-                yield core.group("Configure Git authentication", () => (0, git_1.configureGitAuthentication)(gitUsername, gitPassword, encryptionKey, stackName));
+                yield core.group("Configure Git authentication", () => (0, git_1.configureGitAuthentication)(gitUsername, gitPassword, stackName, encryptionKey));
             }
             if (gitCommitterName || gitCommitterEmail) {
                 yield core.group("Configure Git committer", () => __awaiter(this, void 0, void 0, function* () {
@@ -134990,6 +135007,9 @@ module.exports = /*#__PURE__*/JSON.parse('[[[0,44],"disallowed_STD3_valid"],[[45
 /******/ 	}
 /******/ 	
 /************************************************************************/
+/******/ 	/* webpack/runtime/asset-relocator-loader */
+/******/ 	if (typeof __nccwpck_require__ !== 'undefined') __nccwpck_require__.ab = __dirname + "/";
+/******/ 	
 /******/ 	/* webpack/runtime/node module decorator */
 /******/ 	(() => {
 /******/ 		__nccwpck_require__.nmd = (module) => {
@@ -134998,10 +135018,6 @@ module.exports = /*#__PURE__*/JSON.parse('[[[0,44],"disallowed_STD3_valid"],[[45
 /******/ 			return module;
 /******/ 		};
 /******/ 	})();
-/******/ 	
-/******/ 	/* webpack/runtime/compat */
-/******/ 	
-/******/ 	if (typeof __nccwpck_require__ !== 'undefined') __nccwpck_require__.ab = __dirname + "/";
 /******/ 	
 /************************************************************************/
 /******/ 	

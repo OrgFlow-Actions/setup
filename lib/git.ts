@@ -6,15 +6,15 @@ import * as core from "@actions/core";
 import * as exec from "@actions/exec";
 import { getCredentialHelperCommandLine, saveGitCredentials } from "./cli";
 
-export async function configureGitAuthentication(username: string, password: string, encryptionKey: string, stackName: string)
+export async function configureGitAuthentication(username: string, password: string, stackName: string, encryptionKey?: string)
 {
 	core.debug(`Configuring Git authentication for stack '${stackName}'...`);
 
 	// Save Git credentials locally:
-	await saveGitCredentials(username, password, encryptionKey, stackName);
+	await saveGitCredentials(username, password, stackName, encryptionKey);
 
 	// Add OrgFlow as a Git credential helper:
-	const orgFlowCredentialHelper = getCredentialHelperCommandLine(encryptionKey, stackName);
+	const orgFlowCredentialHelper = getCredentialHelperCommandLine(stackName, encryptionKey);
 	await addCredentialHelper(`!${orgFlowCredentialHelper}`); // prefix with '!' to indicate execution as a shell command, see https://git-scm.com/docs/git-config#Documentation/git-config.txt-alias
 
 	// Add a 24-hour credential helper cache to reduce the amount of calls into OrgFlow:

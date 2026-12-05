@@ -43,7 +43,7 @@ inputs:
     description: Name of OrgFlow stack to save credentials for (required when saving Salesforce or Git credentials).
     required: false
   encryption-key:
-    description: Encryption key to use when encrypting and decrypting Salesforce and/or Git credentials (omit to generate a new encryption key).
+    description: Encryption key for OrgFlow CLI versions before 4.0.1 (omit to generate one). Ignored on 4.0.1 and later.
     required: false
   log-file-name:
     description: Name (optionally tokenized) of OrgFlow diagnostic log files.
@@ -65,7 +65,7 @@ outputs:
   version:
     description: Exact version of OrgFlow that was installed and/or configured.
   encryption-key:
-    description: Encryption key that was saved.
+    description: Encryption key set up for CLI versions before 4.0.1. Not set on 4.0.1 and later.
 runs:
   using: node16
   main: dist/main.js
